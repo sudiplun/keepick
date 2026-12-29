@@ -5,6 +5,9 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.biometric.BiometricManager
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,6 +62,11 @@ data class UiState(
     val hasBiometricCredential: Boolean = false,
     /** The user asked to store the password under the fingerprint at this unlock. */
     val rememberBiometric: Boolean = false,
+    val settingsOpen: Boolean = false,
+    val idleLockMinutes: Int = 5,
+    /** `-1` never, `0` at once, else the number of seconds after leaving the screen. */
+    val backgroundLockSeconds: Int = 0,
+    val clipboardSeconds: Int = 15,
 )
 
 class VaultViewModel(application: Application) : AndroidViewModel(application) {
@@ -90,6 +98,30 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private var lastActivity = SystemClock.elapsedRealtime()
     private var searchJob: Job? = null
     private var idleJob: Job? = null
+    private var backgroundJob: Job? = null
+
+    /** Locks when the app leaves the screen, at once or after the seconds in the settings. */
+    private val appLifecycle = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            backgroundJob?.cancel()
+            backgroundJob = null
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            if (!_state.value.unlocked) return
+            val seconds = settings.backgroundLockSeconds
+            if (seconds < 0) return
+            if (seconds == 0) {
+                lock()
+                return
+            }
+            backgroundJob?.cancel()
+            backgroundJob = viewModelScope.launch {
+                delay(seconds * 1_000L)
+                lock()
+            }
+        }
+    }
     private var clipboardJob: Job? = null
     private val hideJobs = mutableMapOf<String, Job>()
 
@@ -104,6 +136,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     hasKeyfile = loaded.keyfileUri != null,
                     biometricAvailable = biometricAvailable,
                     hasBiometricCredential = loaded.biometricCredential != null,
+                    idleLockMinutes = loaded.idleLockMinutes,
+                    backgroundLockSeconds = loaded.backgroundLockSeconds,
+                    clipboardSeconds = loaded.clipboardSeconds,
                 )
                 if (loaded.databaseUri != null) {
                     val uri = Uri.parse(loaded.databaseUri)
@@ -120,6 +155,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             VaultSession.locked.collect { lockedFromOutside() }
         }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycle)
     }
 
     fun setDatabase(uri: Uri) {
@@ -451,10 +487,27 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setIdleMinutes(minutes: Int) {
+        _state.value = _state.value.copy(idleLockMinutes = minutes.coerceIn(0, 240))
         viewModelScope.launch { settingsStore.setIdleMinutes(minutes) }
     }
 
+    fun setBackgroundLockSeconds(seconds: Int) {
+        _state.value = _state.value.copy(backgroundLockSeconds = seconds.coerceIn(-1, 600))
+        viewModelScope.launch { settingsStore.setBackgroundLockSeconds(seconds) }
+    }
+
+    fun openSettings() {
+        lastActivity = SystemClock.elapsedRealtime()
+        _state.value = _state.value.copy(settingsOpen = true)
+    }
+
+    fun closeSettings() {
+        lastActivity = SystemClock.elapsedRealtime()
+        _state.value = _state.value.copy(settingsOpen = false)
+    }
+
     fun setClipboardSeconds(seconds: Int) {
+        _state.value = _state.value.copy(clipboardSeconds = seconds.coerceIn(0, 600))
         viewModelScope.launch { settingsStore.setClipboardSeconds(seconds) }
     }
 
@@ -538,6 +591,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(appLifecycle)
+        backgroundJob?.cancel()
         lock()
         super.onCleared()
     }

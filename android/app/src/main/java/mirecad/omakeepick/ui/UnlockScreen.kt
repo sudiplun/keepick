@@ -13,7 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -102,8 +107,11 @@ fun UnlockScreen(
             ),
             keyboardActions = KeyboardActions(onDone = { onUnlock() }),
             trailingIcon = {
-                TextButton(onClick = { showPassword = !showPassword }) {
-                    Text(stringResource(if (showPassword) R.string.hide else R.string.show))
+                IconButton(onClick = { showPassword = !showPassword }) {
+                    Icon(
+                        if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = stringResource(if (showPassword) R.string.hide else R.string.show),
+                    )
                 }
             },
             modifier = Modifier.fillMaxWidth(),

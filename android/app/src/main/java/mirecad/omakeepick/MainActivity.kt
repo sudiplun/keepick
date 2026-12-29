@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 import mirecad.omakeepick.data.BiometricStore
 import mirecad.omakeepick.ui.EntrySheet
 import mirecad.omakeepick.ui.KeepickTheme
+import mirecad.omakeepick.ui.SettingsScreen
 import mirecad.omakeepick.ui.UnlockScreen
 import mirecad.omakeepick.ui.VaultScreen
 import javax.crypto.Cipher
@@ -204,6 +206,8 @@ private fun KeepickApp(viewModel: VaultViewModel, onBiometricUnlock: () -> Unit)
         viewModel.messages.collect { snackbar.showSnackbar(it) }
     }
 
+    BackHandler(enabled = state.settingsOpen) { viewModel.closeSettings() }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         contentWindowInsets = WindowInsets.systemBars,
@@ -214,12 +218,26 @@ private fun KeepickApp(viewModel: VaultViewModel, onBiometricUnlock: () -> Unit)
                 .padding(padding)
                 .consumeWindowInsets(padding),
         ) {
-            if (state.unlocked) {
+            if (state.settingsOpen) {
+                SettingsScreen(
+                    state = state,
+                    onBack = viewModel::closeSettings,
+                    onIdleMinutes = viewModel::setIdleMinutes,
+                    onBackgroundLockEnabled = { on ->
+                        viewModel.setBackgroundLockSeconds(
+                            if (on) state.backgroundLockSeconds.coerceAtLeast(0) else -1,
+                        )
+                    },
+                    onBackgroundSeconds = viewModel::setBackgroundLockSeconds,
+                    onClipboardSeconds = viewModel::setClipboardSeconds,
+                )
+            } else if (state.unlocked) {
                 VaultScreen(
                     state = state,
                     onQueryChange = viewModel::setQuery,
                     onSelect = viewModel::select,
                     onLock = viewModel::lock,
+                    onSettings = viewModel::openSettings,
                 )
             } else {
                 UnlockScreen(

@@ -17,6 +17,8 @@ data class AppSettings(
     val idleLockMinutes: Int = 5,
     val clipboardSeconds: Int = 15,
     val recentCount: Int = 8,
+    /** `-1` locks never when the app leaves the screen, `0` locks at once, `n` after n seconds. */
+    val backgroundLockSeconds: Int = 0,
     val usage: Map<String, UseCount> = emptyMap(),
     /** The master password sealed by [BiometricStore], or null when fingerprint unlock is off. */
     val biometricCredential: String? = null,
@@ -35,6 +37,7 @@ class SettingsStore(private val context: Context) {
         val IDLE_MINUTES = intPreferencesKey("idle_minutes")
         val CLIPBOARD_SECONDS = intPreferencesKey("clipboard_seconds")
         val RECENT_COUNT = intPreferencesKey("recent_count")
+        val BACKGROUND_SECONDS = intPreferencesKey("background_lock_seconds")
         val USAGE = stringSetPreferencesKey("usage")
         val BIOMETRIC = stringPreferencesKey("biometric_credential")
     }
@@ -46,6 +49,7 @@ class SettingsStore(private val context: Context) {
             idleLockMinutes = prefs[Keys.IDLE_MINUTES] ?: 5,
             clipboardSeconds = prefs[Keys.CLIPBOARD_SECONDS] ?: 15,
             recentCount = prefs[Keys.RECENT_COUNT] ?: 8,
+            backgroundLockSeconds = prefs[Keys.BACKGROUND_SECONDS] ?: 0,
             usage = parseUsage(prefs[Keys.USAGE].orEmpty()),
             biometricCredential = prefs[Keys.BIOMETRIC],
         )
@@ -86,6 +90,11 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setRecentCount(count: Int) {
         context.dataStore.edit { it[Keys.RECENT_COUNT] = count.coerceIn(0, 50) }
+    }
+
+    /** `-1` for never, `0` for at once, else the number of seconds after leaving the screen. */
+    suspend fun setBackgroundLockSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.BACKGROUND_SECONDS] = seconds.coerceIn(-1, 600) }
     }
 
     /** Counts a use of an entry, by UUID. This is what puts it into "Recent". */

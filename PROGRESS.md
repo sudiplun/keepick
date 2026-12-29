@@ -107,10 +107,18 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` pending, `[-]` dropped.
 - [ ] Verify on a device: recents preview is blank, screenshots fail, clipboard clears.
 - [ ] Check `ActivityManager.getMemoryClass()` before the KDF (risk 3 in PLAN.md).
 
-### M6 — Settings and polish (partial)
+### M6 — Settings and polish (mostly done)
 
 - [x] Settings are stored (idle minutes, clipboard seconds, recent count) and used.
-- [ ] No settings screen yet, so the values cannot be changed from the UI.
+- [x] Settings screen (gear icon in the vault top bar): idle lock minutes, "lock when the app
+      leaves the screen" with off / right away / a number of seconds, clipboard seconds.
+      Back closes it.
+- [x] The background lock moved from the `Application` to the view model, so it reads the
+      setting: `-1` never, `0` at once, `n` after n seconds. `App.kt` is gone.
+- [x] Show/hide and copy are icons (eye, crossed eye, copy) with content descriptions, in the
+      entry sheet and for the master password field.
+- [x] A debug build leaves `FLAG_SECURE` off so the UI can be checked with `adb screencap`;
+      a release build always sets it.
 - [ ] No tablet two-pane layout (>600 dp); the list and the sheet work at any width.
 
 ### M7 — Release readiness (pending, ask first)
@@ -150,6 +158,8 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` pending, `[-]` dropped.
 | `cargo test` in `core/` after the browse fix | 32 unit tests pass; 6 FFI tests pass |
 | `testss.kdbx` (`hello`), password `12345678` + key file | opens, `entry_count = 1`; empty query gave nothing (old bug), `browse` now lists `hello` |
 | `./gradlew assembleDebug` with the browse and fingerprint changes | BUILD SUCCESSFUL |
+| Settings and lock timers on the device | set to 20 s; 5 s away stayed unlocked, 25 s away locked |
+| Entry sheet icons on the device | eye and copy icons shown for username, password, URL |
 | Run on a device/emulator | installed and started on vivo 1920, Android 12, arm64-v8a (2026-12-29); cold start 949 ms, no crash in the log |
 | `FLAG_SECURE` on the device | confirmed: `screencap` returns 0 bytes while the app window is in front |
 | App label on the device | `Keepick` (`aapt2 dump badging`); package `mirecad.omakeepick` |
