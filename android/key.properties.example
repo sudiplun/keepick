@@ -1,0 +1,8 @@
+# Release signing. Not in git (see .gitignore).
+#
+# Put the .jks file in this directory, then fill in these four values.
+# storeFile is relative to the android/ directory.
+storeFile=keepick-release.jks
+storePassword=
+keyAlias=keepick
+keyPassword=
