@@ -1,6 +1,7 @@
 package mirecad.omakeepick.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -20,7 +21,9 @@ data class AppSettings(
     /** `-1` locks never when the app leaves the screen, `0` locks at once, `n` after n seconds. */
     val backgroundLockSeconds: Int = 0,
     val usage: Map<String, UseCount> = emptyMap(),
-    /** The master password sealed by [BiometricStore], or null when fingerprint unlock is off. */
+    /** The switch in the settings: fingerprint unlock on or off. */
+    val biometricEnabled: Boolean = false,
+    /** The master password sealed by [BiometricStore], or null when nothing is stored yet. */
     val biometricCredential: String? = null,
 )
 
@@ -40,6 +43,7 @@ class SettingsStore(private val context: Context) {
         val BACKGROUND_SECONDS = intPreferencesKey("background_lock_seconds")
         val USAGE = stringSetPreferencesKey("usage")
         val BIOMETRIC = stringPreferencesKey("biometric_credential")
+        val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -51,6 +55,7 @@ class SettingsStore(private val context: Context) {
             recentCount = prefs[Keys.RECENT_COUNT] ?: 8,
             backgroundLockSeconds = prefs[Keys.BACKGROUND_SECONDS] ?: 0,
             usage = parseUsage(prefs[Keys.USAGE].orEmpty()),
+            biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             biometricCredential = prefs[Keys.BIOMETRIC],
         )
     }
@@ -61,6 +66,7 @@ class SettingsStore(private val context: Context) {
                 prefs.remove(Keys.DATABASE)
                 prefs.remove(Keys.KEYFILE)
                 prefs.remove(Keys.BIOMETRIC)
+                prefs.remove(Keys.BIOMETRIC_ENABLED)
             } else {
                 prefs[Keys.DATABASE] = uri
             }
@@ -71,6 +77,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             if (uri == null) prefs.remove(Keys.KEYFILE) else prefs[Keys.KEYFILE] = uri
         }
+    }
+
+    suspend fun setBiometricEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.BIOMETRIC_ENABLED] = enabled }
     }
 
     /** Stores the sealed password, or drops it. The plaintext password is never written. */

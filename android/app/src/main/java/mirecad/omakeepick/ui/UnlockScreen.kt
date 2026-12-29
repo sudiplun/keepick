@@ -20,7 +20,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -56,7 +55,6 @@ fun UnlockScreen(
     onPasswordChange: (String) -> Unit,
     onUnlock: () -> Unit,
     onBiometricUnlock: () -> Unit,
-    onRememberChange: (Boolean) -> Unit,
 ) {
     var showPassword by remember { mutableStateOf(false) }
     Column(
@@ -125,21 +123,6 @@ fun UnlockScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.unlock_biometric))
-            }
-        }
-
-        if (state.biometricAvailable && state.password.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = state.rememberBiometric,
-                    onCheckedChange = onRememberChange,
-                    enabled = !state.busy,
-                )
-                Text(
-                    stringResource(R.string.remember_biometric),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.clickable { onRememberChange(!state.rememberBiometric) },
-                )
             }
         }
 

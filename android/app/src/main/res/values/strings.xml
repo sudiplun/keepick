@@ -15,7 +15,7 @@
     <string name="unlock">Unlock</string>
     <string name="unlocking">Unlocking…</string>
     <string name="unlock_biometric">Unlock with fingerprint</string>
-    <string name="remember_biometric">Remember with fingerprint</string>
+
     <string name="biometric_enroll_title">Enable fingerprint unlock</string>
     <string name="biometric_unlock_title">Unlock Keepick</string>
     <string name="biometric_failed">Fingerprint unlock did not start. Use the password.</string>
@@ -54,6 +54,9 @@
     <string name="settings_background">Lock when the app leaves the screen</string>
     <string name="settings_background_hint">Turn off to stay unlocked while you use other apps.</string>
     <string name="settings_background_seconds">Lock after leaving (seconds)</string>
+    <string name="settings_biometric">Unlock with fingerprint</string>
+    <string name="settings_biometric_hint">Off. Turn it on, then unlock with the password once.</string>
+    <string name="settings_biometric_unlock_once">Unlock with the password once to finish setting it up.</string>
     <string name="settings_never_zero">0 = never</string>
     <string name="settings_right_away_zero">0 = right away</string>
     <string name="settings_recent">Recent entries</string>

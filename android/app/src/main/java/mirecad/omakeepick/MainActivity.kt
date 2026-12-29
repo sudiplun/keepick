@@ -229,6 +229,7 @@ private fun KeepickApp(viewModel: VaultViewModel, onBiometricUnlock: () -> Unit)
                         )
                     },
                     onBackgroundSeconds = viewModel::setBackgroundLockSeconds,
+                    onBiometricEnabled = viewModel::setBiometricEnabled,
                     onClipboardSeconds = viewModel::setClipboardSeconds,
                 )
             } else if (state.unlocked) {
@@ -248,7 +249,6 @@ private fun KeepickApp(viewModel: VaultViewModel, onBiometricUnlock: () -> Unit)
                     onPasswordChange = viewModel::setPassword,
                     onUnlock = viewModel::unlock,
                     onBiometricUnlock = onBiometricUnlock,
-                    onRememberChange = viewModel::setRememberBiometric,
                 )
             }
         }

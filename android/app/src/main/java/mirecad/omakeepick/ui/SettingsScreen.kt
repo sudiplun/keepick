@@ -1,5 +1,6 @@
 package mirecad.omakeepick.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onIdleMinutes: (Int) -> Unit,
     onBackgroundLockEnabled: (Boolean) -> Unit,
+    onBiometricEnabled: (Boolean) -> Unit,
     onBackgroundSeconds: (Int) -> Unit,
     onClipboardSeconds: (Int) -> Unit,
 ) {
@@ -102,6 +104,35 @@ fun SettingsScreen(
                     onChange = onBackgroundSeconds,
                     range = 0..600,
                 )
+            }
+
+            if (state.biometricAvailable) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onBiometricEnabled(!state.biometricEnabled) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.settings_biometric),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            stringResource(
+                                if (state.biometricEnabled && !state.hasBiometricCredential) {
+                                    R.string.settings_biometric_unlock_once
+                                } else {
+                                    R.string.settings_biometric_hint
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = state.biometricEnabled, onCheckedChange = onBiometricEnabled)
+                }
             }
 
             NumberField(
