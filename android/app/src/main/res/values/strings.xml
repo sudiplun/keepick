@@ -54,6 +54,10 @@
     <string name="settings_background">Lock when the app leaves the screen</string>
     <string name="settings_background_hint">Turn off to stay unlocked while you use other apps.</string>
     <string name="settings_background_seconds">Lock after leaving (seconds)</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
     <string name="settings_biometric">Unlock with fingerprint</string>
     <string name="settings_biometric_hint">Off. Turn it on, then unlock with the password once.</string>
     <string name="settings_biometric_unlock_once">Unlock with the password once to finish setting it up.</string>

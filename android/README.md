@@ -35,7 +35,38 @@ The build runs three Rust tasks before the Kotlin compile:
 | `generateUniffiBindings` | writes the Kotlin bindings into `app/build/generated/uniffi` |
 | `cargoNdkBuild` | builds `libomakeepick_core.so` for `arm64-v8a` and `x86_64` into `app/build/rustJniLibs` |
 
-The APK is at `app/build/outputs/apk/debug/app-debug.apk`. It is not signed for release.
+The APK is at `app/build/outputs/apk/debug/app-debug.apk`. The application id is
+`com.sudiplun.keepick`.
+
+## Sign a release
+
+Make the key once, in this directory:
+
+```sh
+keytool -genkeypair -v \
+  -keystore keepick-release.jks \
+  -alias keepick \
+  -keyalg RSA -keysize 4096 -validity 10000 \
+  -storetype PKCS12
+```
+
+`key.properties` in this directory gives the build the key and its passwords. It is not in
+git, and neither is `*.jks`. Without a usable `key.properties` a release build is unsigned.
+Then:
+
+```sh
+./gradlew assembleRelease bundleRelease
+```
+
+The APK is at `app/build/outputs/apk/release/`, the AAB at `app/build/outputs/bundle/release/`.
+
+## CI and CD
+
+- `.github/workflows/android-ci.yml` runs the core tests and builds the debug APK.
+- `.github/workflows/android-release.yml` builds the signed APK and AAB on an `android-v*`
+tag and attaches them to a GitHub release. It needs the secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
+  `base64 -w0 keepick-release.jks` gives the keystore value.
 
 ## Test the Rust core
 
@@ -51,5 +82,5 @@ The fixtures are shared with the desktop daemon: `daemon/tests/fixtures/password
 
 ## What is not here yet
 
-- No settings screen, no tablet two-pane layout, no Autofill service.
-- No CI workflow. The desktop workflows in `../.github/workflows` are unchanged.
+- No tablet two-pane layout, no Autofill service.
+- No unit tests for the view model yet.

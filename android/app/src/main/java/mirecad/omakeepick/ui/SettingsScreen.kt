@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,7 @@ fun SettingsScreen(
     onIdleMinutes: (Int) -> Unit,
     onBackgroundLockEnabled: (Boolean) -> Unit,
     onBiometricEnabled: (Boolean) -> Unit,
+    onThemeMode: (String) -> Unit,
     onBackgroundSeconds: (Int) -> Unit,
     onClipboardSeconds: (Int) -> Unit,
 ) {
@@ -70,6 +72,33 @@ fun SettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            Column {
+                Text(
+                    stringResource(R.string.settings_theme),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeChip(
+                        stringResource(R.string.theme_system),
+                        "system",
+                        state.themeMode,
+                        onThemeMode,
+                    )
+                    ThemeChip(
+                        stringResource(R.string.theme_light),
+                        "light",
+                        state.themeMode,
+                        onThemeMode,
+                    )
+                    ThemeChip(
+                        stringResource(R.string.theme_dark),
+                        "dark",
+                        state.themeMode,
+                        onThemeMode,
+                    )
+                }
+            }
+
             NumberField(
                 label = stringResource(R.string.settings_idle_lock),
                 hint = stringResource(R.string.settings_never_zero),
@@ -150,6 +179,15 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+@Composable
+private fun ThemeChip(label: String, value: String, current: String, onChange: (String) -> Unit) {
+    FilterChip(
+        selected = current == value,
+        onClick = { onChange(value) },
+        label = { Text(label) },
+    )
 }
 
 /** A whole-number field that writes every valid value back as it is typed. */

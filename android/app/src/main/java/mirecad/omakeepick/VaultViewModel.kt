@@ -63,6 +63,8 @@ data class UiState(
     /** The switch in the settings: fingerprint unlock on or off. */
     val biometricEnabled: Boolean = false,
     val settingsOpen: Boolean = false,
+    /** `system`, `light` or `dark`. */
+    val themeMode: String = "system",
     val idleLockMinutes: Int = 5,
     /** `-1` never, `0` at once, else the number of seconds after leaving the screen. */
     val backgroundLockSeconds: Int = 0,
@@ -94,6 +96,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private var port: VaultPort? = null
     private var settings = AppSettings()
+    /** The master password while the vault is open, so the fingerprint can be set up later.
+     *  Wiped on every lock. */
+    private var sessionPassword: ByteArray? = null
     private val session = mutableListOf<String>()
     private var lastActivity = SystemClock.elapsedRealtime()
     private var searchJob: Job? = null
@@ -138,6 +143,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     biometricEnabled = loaded.biometricEnabled,
                     // A stored password is only usable while the switch is on.
                     hasBiometricCredential = loaded.biometricCredential != null && loaded.biometricEnabled,
+                    themeMode = loaded.themeMode,
                     idleLockMinutes = loaded.idleLockMinutes,
                     backgroundLockSeconds = loaded.backgroundLockSeconds,
                     clipboardSeconds = loaded.clipboardSeconds,
@@ -227,10 +233,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
             result.fold(
                 onSuccess = { opened ->
-                    // The UI seals these bytes under the fingerprint and wipes them.
-                    if (!(remember && biometricAvailable && _enrollRequests.tryEmit(passwordBytes))) {
-                        passwordBytes.fill(0)
-                    }
+                    rememberSessionPassword(passwordBytes)
+                    if (remember && biometricAvailable) requestEnroll()
+                    passwordBytes.fill(0)
                     onVaultOpened(opened, resetPassword = true)
                 },
                 onFailure = { error ->
@@ -258,10 +263,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     password = password,
                 )
             }
-            password.fill(0)
             result.fold(
-                onSuccess = { opened -> onVaultOpened(opened, resetPassword = false) },
+                onSuccess = { opened ->
+                    rememberSessionPassword(password)
+                    password.fill(0)
+                    onVaultOpened(opened, resetPassword = false)
+                },
                 onFailure = { error ->
+                    password.fill(0)
                     // The stored password no longer opens the file: drop it.
                     if (error is VaultException.BadCredentials) clearBiometricCredential()
                     _state.value = _state.value.copy(busy = false, error = messageFor(error))
@@ -295,8 +304,28 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             if (!enabled) {
                 settingsStore.setBiometricCredential(null)
                 _state.value = _state.value.copy(hasBiometricCredential = false)
+            } else if (biometricAvailable && _state.value.unlocked) {
+                // Ask for the fingerprint now, not at the next unlock.
+                requestEnroll()
             }
         }
+    }
+
+    private fun rememberSessionPassword(bytes: ByteArray) {
+        sessionPassword?.fill(0)
+        sessionPassword = bytes.copyOf()
+    }
+
+    private fun clearSessionPassword() {
+        sessionPassword?.fill(0)
+        sessionPassword = null
+    }
+
+    /** Asks the UI for the fingerprint prompt, with a copy of the session password. */
+    private fun requestEnroll() {
+        val password = sessionPassword ?: return
+        val copy = password.copyOf()
+        if (!_enrollRequests.tryEmit(copy)) copy.fill(0)
     }
 
     /** Called by the UI with the sealed password, or with null when sealing did not happen. */
@@ -446,6 +475,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         VaultSession.lock()
         open?.let { runCatching { it.lock() } }
         session.clear()
+        clearSessionPassword()
         clipboardJob?.cancel()
         clipboard.clear()
         hideJobs.values.forEach { it.cancel() }
@@ -467,6 +497,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (!_state.value.unlocked) return
         port = null
         session.clear()
+        clearSessionPassword()
         hideJobs.values.forEach { it.cancel() }
         hideJobs.clear()
         _state.value = _state.value.copy(
@@ -498,6 +529,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun setIdleMinutes(minutes: Int) {
         _state.value = _state.value.copy(idleLockMinutes = minutes.coerceIn(0, 240))
         viewModelScope.launch { settingsStore.setIdleMinutes(minutes) }
+    }
+
+    fun setThemeMode(mode: String) {
+        _state.value = _state.value.copy(themeMode = mode)
+        viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
     fun setBackgroundLockSeconds(seconds: Int) {

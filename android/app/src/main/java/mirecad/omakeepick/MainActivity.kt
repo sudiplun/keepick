@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,9 +67,7 @@ class MainActivity : FragmentActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            KeepickTheme {
-                KeepickApp(viewModel, onBiometricUnlock = ::startBiometricUnlock)
-            }
+            KeepickApp(viewModel, onBiometricUnlock = ::startBiometricUnlock)
         }
         // After a typed unlock, seal the password under the fingerprint when asked to.
         lifecycleScope.launch {
@@ -208,16 +207,17 @@ private fun KeepickApp(viewModel: VaultViewModel, onBiometricUnlock: () -> Unit)
 
     BackHandler(enabled = state.settingsOpen) { viewModel.closeSettings() }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        contentWindowInsets = WindowInsets.systemBars,
-    ) { padding ->
-        androidx.compose.foundation.layout.Box(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding),
-        ) {
+    KeepickTheme(mode = state.themeMode) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            contentWindowInsets = WindowInsets.systemBars,
+        ) { padding ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+            ) {
             if (state.settingsOpen) {
                 SettingsScreen(
                     state = state,
@@ -230,6 +230,7 @@ private fun KeepickApp(viewModel: VaultViewModel, onBiometricUnlock: () -> Unit)
                     },
                     onBackgroundSeconds = viewModel::setBackgroundLockSeconds,
                     onBiometricEnabled = viewModel::setBiometricEnabled,
+                    onThemeMode = viewModel::setThemeMode,
                     onClipboardSeconds = viewModel::setClipboardSeconds,
                 )
             } else if (state.unlocked) {
@@ -251,18 +252,20 @@ private fun KeepickApp(viewModel: VaultViewModel, onBiometricUnlock: () -> Unit)
                     onBiometricUnlock = onBiometricUnlock,
                 )
             }
+            }
         }
-    }
 
-    if (state.unlocked && state.selected != null) {
-        EntrySheet(
-            view = state.selected!!,
-            onDismiss = viewModel::closeEntry,
-            onReveal = viewModel::reveal,
-            onHide = viewModel::hide,
-            onCopy = viewModel::copy,
-            onRefreshTotp = viewModel::refreshTotp,
-        )
+        // Inside the theme, or the sheet falls back to the light colours.
+        if (state.unlocked && state.selected != null) {
+            EntrySheet(
+                view = state.selected!!,
+                onDismiss = viewModel::closeEntry,
+                onReveal = viewModel::reveal,
+                onHide = viewModel::hide,
+                onCopy = viewModel::copy,
+                onRefreshTotp = viewModel::refreshTotp,
+            )
+        }
     }
 }
 

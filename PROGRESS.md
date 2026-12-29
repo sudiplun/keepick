@@ -17,7 +17,8 @@ cannot be captured: a screenshot returns 0 bytes, so `FLAG_SECURE` is active. Be
 that, `screencap` and `uiautomator` cannot see the app window, and the picker, unlock,
 search and copy flows are still unverified.
 
-The app name is **Keepick**. The package id is still `mirecad.omakeepick`.
+The app name is **Keepick** and the application id is `com.sudiplun.keepick`. The Kotlin
+namespace stayed `mirecad.omakeepick`, so the class names did not move.
 
 The desktop plugin and daemon still work: the daemon now depends on `core/` by path, and its
 tests pass. `manifest.json` and `daemon/Cargo.toml` versions are unchanged (0.1.12).
@@ -162,11 +163,13 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` pending, `[-]` dropped.
 | `testss.kdbx` (`hello`), password `12345678` + key file | opens, `entry_count = 1`; empty query gave nothing (old bug), `browse` now lists `hello` |
 | `./gradlew assembleDebug` with the browse and fingerprint changes | BUILD SUCCESSFUL |
 | Fingerprint switch on the device | on is saved (`biometric_enabled`), the next password unlock shows the system prompt, cancelling sets it back to off |
+| Release signing (`assembleRelease` with a temporary key) | BUILD SUCCESSFUL; `apksigner verify` shows the V2 signer |
+| Android workflows | `android-ci.yml` and `android-release.yml` parse as YAML |
 | Settings and lock timers on the device | set to 20 s; 5 s away stayed unlocked, 25 s away locked |
 | Entry sheet icons on the device | eye and copy icons shown for username, password, URL |
 | Run on a device/emulator | installed and started on vivo 1920, Android 12, arm64-v8a (2026-12-29); cold start 949 ms, no crash in the log |
 | `FLAG_SECURE` on the device | confirmed: `screencap` returns 0 bytes while the app window is in front |
-| App label on the device | `Keepick` (`aapt2 dump badging`); package `mirecad.omakeepick` |
+| App label on the device | `Keepick`; application id `com.sudiplun.keepick` |
 | Picker, unlock, search, copy on the device | **not done**: `FLAG_SECURE` blocks screenshots and UI dumps, so the UI cannot be driven from adb |
 
 ## Limitations and next action

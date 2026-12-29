@@ -32,8 +32,8 @@ These were the decisions to confirm before coding. The user approved them on 202
 |---|---|
 | Repository | New `android/` folder in this repository, next to `daemon/` |
 | Shared code | New `core/` Rust crate, used by the Android app. The desktop daemon can adopt it later |
-| App name | Keepick (package `mirecad.omakeepick`) |
-| `applicationId` | `mirecad.omakeepick` (permanent once published) |
+| App name | Keepick |
+| `applicationId` | `com.sudiplun.keepick` (permanent once published) |
 | Licence | MIT, same as the plugin |
 | Language | English only in v1; all text in `strings.xml` |
 | Network | None. The app has no `INTERNET` permission and no analytics |

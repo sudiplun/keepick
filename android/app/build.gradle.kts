@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -85,6 +86,19 @@ val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
     )
 }
 
+/**
+ * Release signing. The values come from `key.properties` in this directory, which is not in
+ * git. Without that file a release build is unsigned, so CI can build one without secrets.
+ */
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val keystoreFile = keystoreProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+val hasKeystore = keystoreFile?.isFile == true &&
+    keystoreProperties.getProperty("storePassword").orEmpty().isNotEmpty() &&
+    keystoreProperties.getProperty("keyAlias").orEmpty().isNotEmpty()
+
 android {
     namespace = "mirecad.omakeepick"
     compileSdk = 37
@@ -92,7 +106,7 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "mirecad.omakeepick"
+        applicationId = "com.sudiplun.keepick"
         minSdk = 31
         targetSdk = 36
         versionCode = 1
@@ -101,6 +115,17 @@ android {
         // Android 12 phones are arm64. The emulator build is x86_64.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    signingConfigs {
+        if (hasKeystore) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
         }
     }
 
@@ -115,6 +140,7 @@ android {
             isShrinkResources = true
             buildConfigField("boolean", "SECURE_WINDOW", "true")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasKeystore) signingConfig = signingConfigs.getByName("release")
         }
     }
 

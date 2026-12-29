@@ -7,3 +7,7 @@
 /android/build/
 /android/app/build/
 /android/local.properties
+# Release signing: the key and its passwords stay off git.
+/android/key.properties
+/android/*.jks
+/android/*.keystore

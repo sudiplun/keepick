@@ -21,6 +21,8 @@ data class AppSettings(
     /** `-1` locks never when the app leaves the screen, `0` locks at once, `n` after n seconds. */
     val backgroundLockSeconds: Int = 0,
     val usage: Map<String, UseCount> = emptyMap(),
+    /** `system`, `light` or `dark`. */
+    val themeMode: String = "system",
     /** The switch in the settings: fingerprint unlock on or off. */
     val biometricEnabled: Boolean = false,
     /** The master password sealed by [BiometricStore], or null when nothing is stored yet. */
@@ -44,6 +46,7 @@ class SettingsStore(private val context: Context) {
         val USAGE = stringSetPreferencesKey("usage")
         val BIOMETRIC = stringPreferencesKey("biometric_credential")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        val THEME = stringPreferencesKey("theme_mode")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -55,6 +58,7 @@ class SettingsStore(private val context: Context) {
             recentCount = prefs[Keys.RECENT_COUNT] ?: 8,
             backgroundLockSeconds = prefs[Keys.BACKGROUND_SECONDS] ?: 0,
             usage = parseUsage(prefs[Keys.USAGE].orEmpty()),
+            themeMode = prefs[Keys.THEME] ?: "system",
             biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             biometricCredential = prefs[Keys.BIOMETRIC],
         )
@@ -77,6 +81,11 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             if (uri == null) prefs.remove(Keys.KEYFILE) else prefs[Keys.KEYFILE] = uri
         }
+    }
+
+    suspend fun setThemeMode(mode: String) {
+        val clean = if (mode in setOf("system", "light", "dark")) mode else "system"
+        context.dataStore.edit { prefs -> prefs[Keys.THEME] = clean }
     }
 
     suspend fun setBiometricEnabled(enabled: Boolean) {
