@@ -1,9 +1,26 @@
 name: CI
 
+# Only the desktop plugin and its daemon: changes under android/ are covered by
+# android-ci.yml. core/ belongs here too, because the daemon builds on it.
 on:
   push:
     branches: [main]
+    paths: &paths
+      - "daemon/**"
+      - "core/**"
+      - "bin/**"
+      - "tests/**"
+      - "docs/**"
+      - "manifest.json"
+      - "Model.js"
+      - "Picker.qml"
+      - "Service.qml"
+      - "StatusPanel.qml"
+      - "BarWidget.qml"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/release.yml"
   pull_request:
+    paths: *paths
 
 # Actions pinned by commit, as in release.yml.
 jobs:
