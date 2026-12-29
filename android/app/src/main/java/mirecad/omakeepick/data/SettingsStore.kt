@@ -1,0 +1,110 @@
+package mirecad.omakeepick.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+data class UseCount(val uses: Int, val lastUsed: Long)
+
+data class AppSettings(
+    val databaseUri: String? = null,
+    val keyfileUri: String? = null,
+    val idleLockMinutes: Int = 5,
+    val clipboardSeconds: Int = 15,
+    val recentCount: Int = 8,
+    val usage: Map<String, UseCount> = emptyMap(),
+    /** The master password sealed by [BiometricStore], or null when fingerprint unlock is off. */
+    val biometricCredential: String? = null,
+)
+
+private val Context.dataStore by preferencesDataStore(name = "omakeepick")
+
+/**
+ * The only things this app stores: the last file URIs, a few settings, and per-entry use
+ * counts by UUID. No password, no field value, no database content.
+ */
+class SettingsStore(private val context: Context) {
+    private object Keys {
+        val DATABASE = stringPreferencesKey("database_uri")
+        val KEYFILE = stringPreferencesKey("keyfile_uri")
+        val IDLE_MINUTES = intPreferencesKey("idle_minutes")
+        val CLIPBOARD_SECONDS = intPreferencesKey("clipboard_seconds")
+        val RECENT_COUNT = intPreferencesKey("recent_count")
+        val USAGE = stringSetPreferencesKey("usage")
+        val BIOMETRIC = stringPreferencesKey("biometric_credential")
+    }
+
+    val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+        AppSettings(
+            databaseUri = prefs[Keys.DATABASE],
+            keyfileUri = prefs[Keys.KEYFILE],
+            idleLockMinutes = prefs[Keys.IDLE_MINUTES] ?: 5,
+            clipboardSeconds = prefs[Keys.CLIPBOARD_SECONDS] ?: 15,
+            recentCount = prefs[Keys.RECENT_COUNT] ?: 8,
+            usage = parseUsage(prefs[Keys.USAGE].orEmpty()),
+            biometricCredential = prefs[Keys.BIOMETRIC],
+        )
+    }
+
+    suspend fun setDatabase(uri: String?) {
+        context.dataStore.edit { prefs ->
+            if (uri == null) {
+                prefs.remove(Keys.DATABASE)
+                prefs.remove(Keys.KEYFILE)
+                prefs.remove(Keys.BIOMETRIC)
+            } else {
+                prefs[Keys.DATABASE] = uri
+            }
+        }
+    }
+
+    suspend fun setKeyfile(uri: String?) {
+        context.dataStore.edit { prefs ->
+            if (uri == null) prefs.remove(Keys.KEYFILE) else prefs[Keys.KEYFILE] = uri
+        }
+    }
+
+    /** Stores the sealed password, or drops it. The plaintext password is never written. */
+    suspend fun setBiometricCredential(value: String?) {
+        context.dataStore.edit { prefs ->
+            if (value == null) prefs.remove(Keys.BIOMETRIC) else prefs[Keys.BIOMETRIC] = value
+        }
+    }
+
+    suspend fun setIdleMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.IDLE_MINUTES] = minutes.coerceIn(0, 240) }
+    }
+
+    suspend fun setClipboardSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.CLIPBOARD_SECONDS] = seconds.coerceIn(0, 600) }
+    }
+
+    suspend fun setRecentCount(count: Int) {
+        context.dataStore.edit { it[Keys.RECENT_COUNT] = count.coerceIn(0, 50) }
+    }
+
+    /** Counts a use of an entry, by UUID. This is what puts it into "Recent". */
+    suspend fun recordUse(uuid: String, now: Long = System.currentTimeMillis() / 1000) {
+        context.dataStore.edit { prefs ->
+            val usage = parseUsage(prefs[Keys.USAGE].orEmpty()).toMutableMap()
+            val previous = usage[uuid]
+            usage[uuid] = UseCount((previous?.uses ?: 0) + 1, now)
+            prefs[Keys.USAGE] = usage.entries.map { "${it.key} ${it.value.uses} ${it.value.lastUsed}" }.toSet()
+        }
+    }
+
+    private fun parseUsage(raw: Set<String>): Map<String, UseCount> = buildMap {
+        for (line in raw) {
+            val parts = line.split(' ')
+            if (parts.size != 3) continue
+            val uses = parts[1].toIntOrNull() ?: continue
+            val lastUsed = parts[2].toLongOrNull() ?: continue
+            put(parts[0], UseCount(uses, lastUsed))
+        }
+    }
+}

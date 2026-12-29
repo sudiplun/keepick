@@ -1,0 +1,544 @@
+package mirecad.omakeepick
+
+import android.app.Application
+import android.net.Uri
+import android.os.SystemClock
+import androidx.biometric.BiometricManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import mirecad.omakeepick.data.AppSettings
+import mirecad.omakeepick.data.Entry
+import mirecad.omakeepick.data.SearchPage
+import mirecad.omakeepick.data.SecretField
+import mirecad.omakeepick.data.SettingsStore
+import mirecad.omakeepick.data.Totp
+import mirecad.omakeepick.data.VaultPort
+import mirecad.omakeepick.data.VaultRepository
+import uniffi.omakeepick_core.VaultException
+
+data class EntryView(
+    val entry: Entry,
+    val customFields: List<String> = emptyList(),
+    val revealed: Map<String, String> = emptyMap(),
+    val totp: Totp? = null,
+    val totpError: Boolean = false,
+)
+
+data class UiState(
+    val databaseUri: String? = null,
+    val keyfileUri: String? = null,
+    val databaseName: String? = null,
+    val hasDatabase: Boolean = false,
+    val keyfileName: String? = null,
+    val hasKeyfile: Boolean = false,
+    val password: String = "",
+    val busy: Boolean = false,
+    val error: String? = null,
+    val unlocked: Boolean = false,
+    val entryCount: Int = 0,
+    val query: String = "",
+    val entries: List<Entry> = emptyList(),
+    val total: Int = 0,
+    val recents: Boolean = true,
+    val selected: EntryView? = null,
+    /** A fingerprint sensor is present and a finger is enrolled. */
+    val biometricAvailable: Boolean = false,
+    /** A sealed password is stored, so the fingerprint can unlock without typing. */
+    val hasBiometricCredential: Boolean = false,
+    /** The user asked to store the password under the fingerprint at this unlock. */
+    val rememberBiometric: Boolean = false,
+)
+
+class VaultViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = VaultRepository(application)
+    private val settingsStore = SettingsStore(application)
+    private val clipboard = SecureClipboard(application)
+
+    private val biometricAvailable: Boolean = runCatching {
+        BiometricManager.from(application)
+            .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+    }.onFailure { android.util.Log.w("Keepick", "biometric check failed", it) }
+        .getOrDefault(false)
+        .also { android.util.Log.i("Keepick", "biometric available=$it") }
+
+    private val _state = MutableStateFlow(UiState(biometricAvailable = biometricAvailable))
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages
+
+    /** Password bytes waiting to be sealed under the fingerprint. The UI wipes them. */
+    private val _enrollRequests = MutableSharedFlow<ByteArray>(extraBufferCapacity = 1)
+    val enrollRequests: SharedFlow<ByteArray> = _enrollRequests
+
+    private var port: VaultPort? = null
+    private var settings = AppSettings()
+    private val session = mutableListOf<String>()
+    private var lastActivity = SystemClock.elapsedRealtime()
+    private var searchJob: Job? = null
+    private var idleJob: Job? = null
+    private var clipboardJob: Job? = null
+    private val hideJobs = mutableMapOf<String, Job>()
+
+    init {
+        viewModelScope.launch {
+            settingsStore.settings.collectLatest { loaded ->
+                settings = loaded
+                _state.value = _state.value.copy(
+                    databaseUri = loaded.databaseUri,
+                    keyfileUri = loaded.keyfileUri,
+                    hasDatabase = loaded.databaseUri != null,
+                    hasKeyfile = loaded.keyfileUri != null,
+                    biometricAvailable = biometricAvailable,
+                    hasBiometricCredential = loaded.biometricCredential != null,
+                )
+                if (loaded.databaseUri != null) {
+                    val uri = Uri.parse(loaded.databaseUri)
+                    val name = repository.displayName(uri)
+                    _state.value = _state.value.copy(databaseName = name ?: "database.kdbx")
+                }
+                if (loaded.keyfileUri != null) {
+                    val uri = Uri.parse(loaded.keyfileUri)
+                    val name = repository.displayName(uri)
+                    _state.value = _state.value.copy(keyfileName = name ?: "keyfile")
+                }
+            }
+        }
+        viewModelScope.launch {
+            VaultSession.locked.collect { lockedFromOutside() }
+        }
+    }
+
+    fun setDatabase(uri: Uri) {
+        lastActivity = SystemClock.elapsedRealtime()
+        viewModelScope.launch {
+            settingsStore.setDatabase(uri.toString())
+            val name = repository.displayName(uri)
+            _state.value = _state.value.copy(
+                databaseUri = uri.toString(),
+                hasDatabase = true,
+                databaseName = name ?: "database.kdbx",
+                error = null,
+            )
+        }
+    }
+
+    fun setKeyfile(uri: Uri) {
+        viewModelScope.launch {
+            settingsStore.setKeyfile(uri.toString())
+            val name = repository.displayName(uri)
+            _state.value = _state.value.copy(
+                keyfileUri = uri.toString(),
+                hasKeyfile = true,
+                keyfileName = name ?: "keyfile",
+                error = null,
+            )
+        }
+    }
+
+    fun clearKeyfile() {
+        viewModelScope.launch {
+            settingsStore.setKeyfile(null)
+            _state.value = _state.value.copy(keyfileUri = null, hasKeyfile = false, keyfileName = null)
+        }
+    }
+
+    fun setPassword(value: String) {
+        _state.value = _state.value.copy(password = value, error = null)
+    }
+
+    fun unlock() {
+        val current = _state.value
+        if (current.busy) return
+        val databaseUri = current.databaseUri ?: run {
+            _state.value = current.copy(error = getApplication<Application>().getString(R.string.error_no_file))
+            return
+        }
+        if (current.password.isEmpty() && !current.hasKeyfile) {
+            _state.value = current.copy(error = getApplication<Application>().getString(R.string.error_no_password))
+            return
+        }
+        val passwordBytes = current.password.toByteArray(Charsets.UTF_8)
+        val remember = current.rememberBiometric && current.password.isNotEmpty()
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            val result = runCatching {
+                repository.openBytes(
+                    database = Uri.parse(databaseUri),
+                    keyfile = current.keyfileUri?.let(Uri::parse),
+                    password = passwordBytes,
+                )
+            }
+            result.fold(
+                onSuccess = { opened ->
+                    // The UI seals these bytes under the fingerprint and wipes them.
+                    if (!(remember && biometricAvailable && _enrollRequests.tryEmit(passwordBytes))) {
+                        passwordBytes.fill(0)
+                    }
+                    onVaultOpened(
+                        opened,
+                        resetPassword = true,
+                        clearRemember = remember,
+                    )
+                },
+                onFailure = { error ->
+                    passwordBytes.fill(0)
+                    _state.value = _state.value.copy(busy = false, password = "", error = messageFor(error))
+                },
+            )
+        }
+    }
+
+    /** Opens the vault with a password that the fingerprint unlock decrypted. */
+    fun unlockWithBiometric(password: ByteArray) {
+        val current = _state.value
+        val databaseUri = current.databaseUri
+        if (current.busy || databaseUri == null) {
+            password.fill(0)
+            return
+        }
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            val result = runCatching {
+                repository.openBytes(
+                    database = Uri.parse(databaseUri),
+                    keyfile = current.keyfileUri?.let(Uri::parse),
+                    password = password,
+                )
+            }
+            password.fill(0)
+            result.fold(
+                onSuccess = { opened ->
+                    onVaultOpened(opened, resetPassword = false, clearRemember = false)
+                },
+                onFailure = { error ->
+                    // The stored password no longer opens the file: drop it.
+                    if (error is VaultException.BadCredentials) clearBiometricCredential()
+                    _state.value = _state.value.copy(busy = false, error = messageFor(error))
+                },
+            )
+        }
+    }
+
+    /** The one place that marks the vault as open. */
+    private fun onVaultOpened(opened: VaultPort, resetPassword: Boolean, clearRemember: Boolean) {
+        port = opened
+        VaultSession.install(opened)
+        session.clear()
+        _state.value = _state.value.copy(
+            busy = false,
+            unlocked = true,
+            password = if (resetPassword) "" else _state.value.password,
+            error = null,
+            entryCount = opened.entryCount(),
+            rememberBiometric = if (clearRemember) false else _state.value.rememberBiometric,
+        )
+        lastActivity = SystemClock.elapsedRealtime()
+        refresh()
+        watchIdle()
+    }
+
+    fun setRememberBiometric(value: Boolean) {
+        _state.value = _state.value.copy(rememberBiometric = value)
+    }
+
+    /** Called by the UI with the sealed password, or with null to turn the feature off. */
+    fun finishEnroll(sealed: String?) {
+        viewModelScope.launch {
+            settingsStore.setBiometricCredential(sealed)
+            _state.value = _state.value.copy(
+                hasBiometricCredential = sealed != null,
+                rememberBiometric = false,
+            )
+        }
+    }
+
+    fun clearBiometricCredential() = finishEnroll(null)
+
+    /** Tells the user the fingerprint path could not start, so they can type the password. */
+    fun biometricProblem() {
+        _messages.tryEmit(getApplication<Application>().getString(R.string.biometric_failed))
+    }
+
+    /** The sealed password, read once when the fingerprint button is used. */
+    suspend fun sealedCredential(): String? = settingsStore.settings.first().biometricCredential
+
+    fun setQuery(value: String) {
+        lastActivity = SystemClock.elapsedRealtime()
+        _state.value = _state.value.copy(query = value)
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(120)
+            refresh()
+        }
+    }
+
+    fun select(entry: Entry) {
+        lastActivity = SystemClock.elapsedRealtime()
+        _state.value = _state.value.copy(selected = EntryView(entry))
+        viewModelScope.launch {
+            val open = port ?: return@launch
+            val details = runCatching {
+                val custom = open.customFields(entry.uuid)
+                val totp = if (entry.hasTotp) {
+                    runCatching { open.totp(entry.uuid) }.getOrNull()
+                } else {
+                    null
+                }
+                custom to totp
+            }.getOrNull() ?: return@launch
+            val state = _state.value
+            val selected = state.selected ?: return@launch
+            if (selected.entry.uuid != entry.uuid) return@launch
+            _state.value = state.copy(
+                selected = selected.copy(
+                    customFields = details.first,
+                    totp = details.second,
+                    totpError = entry.hasTotp && details.second == null,
+                ),
+            )
+        }
+    }
+
+    fun closeEntry() {
+        hideJobs.values.forEach { it.cancel() }
+        hideJobs.clear()
+        _state.value = _state.value.copy(selected = null)
+    }
+
+    /** Shows one value for a short while. The value stays in the Rust core otherwise. */
+    fun reveal(field: SecretField) {
+        val selected = _state.value.selected ?: return
+        val open = port ?: return
+        lastActivity = SystemClock.elapsedRealtime()
+        viewModelScope.launch {
+            val value = runCatching { open.reveal(selected.entry.uuid, field) }.getOrNull() ?: return@launch
+            val key = field.key
+            val state = _state.value
+            val current = state.selected ?: return@launch
+            _state.value = state.copy(selected = current.copy(revealed = current.revealed + (key to value)))
+            hideJobs.remove(key)?.cancel()
+            hideJobs[key] = viewModelScope.launch {
+                delay(10_000)
+                val now = _state.value
+                val entry = now.selected ?: return@launch
+                _state.value = now.copy(selected = entry.copy(revealed = entry.revealed - key))
+            }
+        }
+    }
+
+    fun hide(field: SecretField) {
+        hideJobs.remove(field.key)?.cancel()
+        val state = _state.value
+        val selected = state.selected ?: return
+        _state.value = state.copy(selected = selected.copy(revealed = selected.revealed - field.key))
+    }
+
+    fun copy(field: SecretField, label: String) {
+        val selected = _state.value.selected ?: return
+        val open = port ?: return
+        val app = getApplication<Application>()
+        lastActivity = SystemClock.elapsedRealtime()
+        viewModelScope.launch {
+            val value = runCatching { open.reveal(selected.entry.uuid, field) }.getOrNull() ?: return@launch
+            clipboard.copy(label, value)
+            settingsStore.recordUse(selected.entry.uuid)
+            synchronized(session) {
+                session.remove(selected.entry.uuid)
+                session.add(selected.entry.uuid)
+            }
+            val seconds = settings.clipboardSeconds
+            _messages.tryEmit(
+                if (seconds > 0) {
+                    app.getString(R.string.copied, label, seconds)
+                } else {
+                    app.getString(R.string.copied_forever, label)
+                },
+            )
+            clipboardJob?.cancel()
+            if (seconds > 0) {
+                clipboardJob = viewModelScope.launch {
+                    delay(seconds * 1_000L)
+                    clipboard.clear()
+                }
+            }
+        }
+    }
+
+    /** Re-fetches the one-time code when its 30 seconds are nearly over. */
+    fun refreshTotp() {
+        val selected = _state.value.selected ?: return
+        val open = port ?: return
+        if (!selected.entry.hasTotp) return
+        viewModelScope.launch {
+            val totp = runCatching { open.totp(selected.entry.uuid) }.getOrNull() ?: return@launch
+            val state = _state.value
+            val current = state.selected ?: return@launch
+            if (current.entry.uuid != selected.entry.uuid) return@launch
+            _state.value = state.copy(selected = current.copy(totp = totp, totpError = false))
+        }
+    }
+
+    fun lock() {
+        idleJob?.cancel()
+        idleJob = null
+        searchJob?.cancel()
+        val open = port
+        port = null
+        VaultSession.lock()
+        open?.let { runCatching { it.lock() } }
+        session.clear()
+        clipboardJob?.cancel()
+        clipboard.clear()
+        hideJobs.values.forEach { it.cancel() }
+        hideJobs.clear()
+        _state.value = _state.value.copy(
+            unlocked = false,
+            busy = false,
+            password = "",
+            query = "",
+            entries = emptyList(),
+            total = 0,
+            selected = null,
+            entryCount = 0,
+        )
+    }
+
+    /** Also called when the app goes away; the database URI and names stay. */
+    private fun lockedFromOutside() {
+        if (!_state.value.unlocked) return
+        port = null
+        session.clear()
+        hideJobs.values.forEach { it.cancel() }
+        hideJobs.clear()
+        _state.value = _state.value.copy(
+            unlocked = false,
+            password = "",
+            query = "",
+            entries = emptyList(),
+            total = 0,
+            selected = null,
+            entryCount = 0,
+        )
+    }
+
+    fun forgetDatabase() {
+        lock()
+        viewModelScope.launch {
+            settingsStore.setDatabase(null)
+            _state.value = _state.value.copy(
+                databaseUri = null,
+                keyfileUri = null,
+                databaseName = null,
+                hasDatabase = false,
+                keyfileName = null,
+                hasKeyfile = false,
+            )
+        }
+    }
+
+    fun setIdleMinutes(minutes: Int) {
+        viewModelScope.launch { settingsStore.setIdleMinutes(minutes) }
+    }
+
+    fun setClipboardSeconds(seconds: Int) {
+        viewModelScope.launch { settingsStore.setClipboardSeconds(seconds) }
+    }
+
+    fun setRecentCount(count: Int) {
+        viewModelScope.launch { settingsStore.setRecentCount(count) }
+    }
+
+    private fun refresh() {
+        val state = _state.value
+        val open = port ?: return
+        viewModelScope.launch {
+            val page = withContext(Dispatchers.Default) {
+                runCatching {
+                    if (state.query.isBlank()) {
+                        // Used entries first, then every other entry. A database that nothing
+                        // was used in yet would otherwise show an empty list.
+                        val recent = open.search(
+                            query = "",
+                            limit = 50,
+                            recent = settings.recentCount,
+                            usage = settings.usage,
+                            session = synchronized(session) { session.toList() },
+                            now = System.currentTimeMillis() / 1000,
+                        )
+                        val all = open.browse(0, 500)
+                        val seen = recent.entries.map { it.uuid }.toSet()
+                        SearchPage(
+                            entries = recent.entries + all.entries.filter { it.uuid !in seen },
+                            total = all.total,
+                        )
+                    } else {
+                        open.search(
+                            query = state.query,
+                            limit = 50,
+                            recent = settings.recentCount,
+                            usage = settings.usage,
+                            session = synchronized(session) { session.toList() },
+                            now = System.currentTimeMillis() / 1000,
+                        )
+                    }
+                }.getOrNull()
+            } ?: return@launch
+            if (_state.value.query != state.query) return@launch
+            _state.value = _state.value.copy(
+                entries = page.entries,
+                total = page.total,
+                recents = state.query.isBlank(),
+            )
+        }
+    }
+
+    private fun watchIdle() {
+        idleJob?.cancel()
+        idleJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000)
+                val minutes = settings.idleLockMinutes
+                if (minutes <= 0) continue
+                if (!_state.value.unlocked) continue
+                val idleFor = SystemClock.elapsedRealtime() - lastActivity
+                if (idleFor >= minutes * 60_000L) {
+                    lock()
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private fun messageFor(error: Throwable): String {
+        val app = getApplication<Application>()
+        return when (error) {
+            is VaultException.BadCredentials -> app.getString(R.string.error_bad_credentials)
+            is VaultException.Format -> app.getString(R.string.error_bad_format)
+            is VaultException.TooLarge -> app.getString(R.string.error_too_large)
+            is VaultException.Keyfile -> app.getString(R.string.error_keyfile)
+            is VaultException.Io -> app.getString(R.string.error_io)
+            is SecurityException -> app.getString(R.string.error_io)
+            is java.io.FileNotFoundException -> app.getString(R.string.error_io)
+            else -> app.getString(R.string.error_generic)
+        }
+    }
+
+    override fun onCleared() {
+        lock()
+        super.onCleared()
+    }
+}
