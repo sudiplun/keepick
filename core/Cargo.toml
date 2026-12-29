@@ -1,0 +1,46 @@
+[package]
+name = "omakeepick-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Platform-neutral core of OmaKeePick: opens a KeePass KDBX database and searches it"
+license = "MIT"
+repository = "https://github.com/mirecad/omakeepick"
+authors = ["Miroslav Adamec"]
+publish = false
+
+[lib]
+name = "omakeepick_core"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# The binding generator, for building the Android app. Not needed to run tests.
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+base64 = "0.22"
+hmac = "0.12"
+# Read-only on purpose: the `save_kdbx4` feature is not enabled, so this crate cannot write
+# a database even by mistake.
+keepass = "0.17"
+nucleo-matcher = "0.3"
+sha1 = "0.10"
+sha2 = "0.10"
+thiserror = "2"
+uniffi = "0.33"
+zeroize = { version = "1", features = ["derive", "serde"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Key derivation (Argon2/AES-KDF) is unbearably slow without optimisations, even in tests.
+[profile.dev.package."*"]
+opt-level = 3

@@ -302,7 +302,7 @@ fn serve_request() -> Result<(), VaultError> {
     // that could hang. The key file comes last: it is the one whose contents are a secret.
     test_hold("OMAKEEPICK_TEST_HOLD_READ");
     let (data, stamp) = vault::read_database(&path)?;
-    vault::check_header(&data)?;
+    vault::check_header(&data, &vault::Limits::desktop())?;
     let keyfile = keyfile.as_deref().map(vault::read_keyfile).transpose()?;
     stdout.write_all(&stamp.to_bytes()).map_err(io("Cannot answer"))?;
 

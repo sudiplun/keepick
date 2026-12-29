@@ -1,9 +1,26 @@
 name: CI
 
+# Only the desktop plugin and its daemon: changes under android/ are covered by
+# android-ci.yml. core/ belongs here too, because the daemon builds on it.
 on:
   push:
     branches: [main]
+    paths: &paths
+      - "daemon/**"
+      - "core/**"
+      - "bin/**"
+      - "tests/**"
+      - "docs/**"
+      - "manifest.json"
+      - "Model.js"
+      - "Picker.qml"
+      - "Service.qml"
+      - "StatusPanel.qml"
+      - "BarWidget.qml"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/release.yml"
   pull_request:
+    paths: *paths
 
 # Actions pinned by commit, as in release.yml.
 jobs:
@@ -42,11 +59,27 @@ jobs:
           plugin="$(jq -r .version manifest.json)"
           daemon="$(sed -n 's/^version = "\(.*\)"/\1/p' daemon/Cargo.toml | head -1)"
           test "$plugin" = "$daemon" || { echo "manifest.json $plugin != Cargo.toml $daemon"; exit 1; }
+      # A repository that never published a release (a fork or a mirror) has nothing to
+      # check against, so the pin check below runs only where the pinned release exists.
+      - name: Does the pinned release exist here
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(jq -r .version manifest.json)"
+          if gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No release v$version in $GITHUB_REPOSITORY; skipping the pin check."
+          fi
+
       # main must pin the binaries of a published release (the tag goes first, see the README),
       # one line "<version> <arch> <sha256>" per architecture. Each binary itself is hashed, not
       # the .sha256 text next to it, and its build attestation must name this repository's
       # release workflow.
       - name: The pinned helper binaries are the released, attested ones
+        if: steps.release.outputs.exists == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
