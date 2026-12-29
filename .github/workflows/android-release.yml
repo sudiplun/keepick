@@ -6,10 +6,10 @@ name: Android Release
 # The Rust/plugin release stays in release.yml and uses v* tags, so the two do not overlap.
 #
 # Secrets needed (Settings, Secrets and variables, Actions):
-#   ANDROID_KEYSTORE_BASE64    the .jks file, base64 encoded (`base64 -w0 keepick-release.jks`)
-#   ANDROID_KEYSTORE_PASSWORD  the store password
-#   ANDROID_KEY_ALIAS          the key alias
-#   ANDROID_KEY_PASSWORD       the key password
+#   RELEASE_KEYSTORE_BASE64    the .jks file, base64 encoded (`base64 -w0 keepick-release.jks`)
+#   RELEASE_STORE_PASSWORD     the store password
+#   RELEASE_KEY_ALIAS          the key alias
+#   RELEASE_KEY_PASSWORD       the key password
 #
 # Actions use their latest major versions. For a workflow that holds signing secrets,
 # pinning each action by commit SHA is safer; do that before the first public release.
@@ -18,6 +18,11 @@ on:
   push:
     tags: ["android-v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Android tag to create or update a release for
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -52,16 +57,20 @@ jobs:
 
       - name: Decode the signing key
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > android/keepick-release.jks
+          test -s android/keepick-release.jks
 
       - name: Write key.properties
         env:
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          : "${STORE_PASSWORD:?missing RELEASE_STORE_PASSWORD secret}"
+          : "${KEY_ALIAS:?missing RELEASE_KEY_ALIAS secret}"
+          : "${KEY_PASSWORD:?missing RELEASE_KEY_PASSWORD secret}"
           cat > android/key.properties <<EOF
           storeFile=keepick-release.jks
           storePassword=$STORE_PASSWORD
@@ -81,6 +90,7 @@ jobs:
       - name: Attach the builds to the release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: |
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab

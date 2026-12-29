@@ -64,9 +64,10 @@ The APK is at `app/build/outputs/apk/release/`, the AAB at `app/build/outputs/bu
 
 - `.github/workflows/android-ci.yml` runs the core tests and builds the debug APK.
 - `.github/workflows/android-release.yml` builds the signed APK and AAB on an `android-v*`
-tag and attaches them to a GitHub release. It needs the secrets `ANDROID_KEYSTORE_BASE64`,
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
-  `base64 -w0 keepick-release.jks` gives the keystore value.
+tag and attaches them to a GitHub release. It needs the secrets `RELEASE_KEYSTORE_BASE64`,
+`RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`.
+  `base64 -w0 keepick-release.jks` gives the keystore value. For a manual run from a branch,
+  provide `release_tag` to attach the builds to that Android release instead of the branch name.
 
 ## Test the Rust core
 
