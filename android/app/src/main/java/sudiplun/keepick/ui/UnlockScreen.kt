@@ -1,4 +1,4 @@
-package mirecad.omakeepick.ui
+package sudiplun.keepick.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,8 +39,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import mirecad.omakeepick.R
-import mirecad.omakeepick.UiState
+import sudiplun.keepick.R
+import sudiplun.keepick.UiState
 
 /**
  * The first screen: choose the file and the key file, then unlock. Both paths are remembered;

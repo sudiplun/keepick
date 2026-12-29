@@ -18,7 +18,7 @@ that, `screencap` and `uiautomator` cannot see the app window, and the picker, u
 search and copy flows are still unverified.
 
 The app name is **Keepick** and the application id is `com.sudiplun.keepick`. The Kotlin
-namespace stayed `mirecad.omakeepick`, so the class names did not move.
+namespace stayed `sudiplun.keepick`, the same as the application id.
 
 The desktop plugin and daemon still work: the daemon now depends on `core/` by path, and its
 tests pass. `manifest.json` and `daemon/Cargo.toml` versions are unchanged (0.1.12).

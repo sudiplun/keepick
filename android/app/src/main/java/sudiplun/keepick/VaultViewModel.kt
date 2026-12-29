@@ -1,4 +1,4 @@
-package mirecad.omakeepick
+package sudiplun.keepick
 
 import android.app.Application
 import android.net.Uri
@@ -21,14 +21,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import mirecad.omakeepick.data.AppSettings
-import mirecad.omakeepick.data.Entry
-import mirecad.omakeepick.data.SearchPage
-import mirecad.omakeepick.data.SecretField
-import mirecad.omakeepick.data.SettingsStore
-import mirecad.omakeepick.data.Totp
-import mirecad.omakeepick.data.VaultPort
-import mirecad.omakeepick.data.VaultRepository
+import sudiplun.keepick.data.AppSettings
+import sudiplun.keepick.data.Entry
+import sudiplun.keepick.data.SearchPage
+import sudiplun.keepick.data.SecretField
+import sudiplun.keepick.data.SettingsStore
+import sudiplun.keepick.data.Totp
+import sudiplun.keepick.data.VaultPort
+import sudiplun.keepick.data.VaultRepository
 import uniffi.omakeepick_core.VaultException
 
 data class EntryView(

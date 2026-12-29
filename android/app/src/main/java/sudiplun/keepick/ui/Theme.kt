@@ -1,4 +1,4 @@
-package mirecad.omakeepick.ui
+package sudiplun.keepick.ui
 
 import android.app.Activity
 import android.os.Build

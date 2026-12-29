@@ -1,4 +1,4 @@
-package mirecad.omakeepick
+package sudiplun.keepick
 
 import android.content.ClipData
 import android.content.ClipDescription

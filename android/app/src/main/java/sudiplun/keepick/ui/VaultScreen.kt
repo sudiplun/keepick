@@ -1,4 +1,4 @@
-package mirecad.omakeepick.ui
+package sudiplun.keepick.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,9 +27,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import mirecad.omakeepick.R
-import mirecad.omakeepick.UiState
-import mirecad.omakeepick.data.Entry
+import sudiplun.keepick.R
+import sudiplun.keepick.UiState
+import sudiplun.keepick.data.Entry
 
 /** Search, recent entries, and a lock button. No secret is shown in this list. */
 @OptIn(ExperimentalMaterial3Api::class)

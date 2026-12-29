@@ -1,4 +1,4 @@
-package mirecad.omakeepick.data
+package sudiplun.keepick.data
 
 import uniffi.omakeepick_core.Field as CoreField
 import uniffi.omakeepick_core.UseRecord

@@ -100,7 +100,7 @@ val hasKeystore = keystoreFile?.isFile == true &&
     keystoreProperties.getProperty("keyAlias").orEmpty().isNotEmpty()
 
 android {
-    namespace = "mirecad.omakeepick"
+    namespace = "sudiplun.keepick"
     compileSdk = 37
     compileSdkMinor = 1
     ndkVersion = "28.2.13676358"

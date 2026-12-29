@@ -1,4 +1,4 @@
-package mirecad.omakeepick.ui
+package sudiplun.keepick.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import mirecad.omakeepick.R
-import mirecad.omakeepick.UiState
+import sudiplun.keepick.R
+import sudiplun.keepick.UiState
 
 /**
  * The timers. Nothing here is a secret: idle minutes, what happens when the app leaves the

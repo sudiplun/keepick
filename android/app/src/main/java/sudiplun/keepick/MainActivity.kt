@@ -1,4 +1,4 @@
-package mirecad.omakeepick
+package sudiplun.keepick
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -37,12 +37,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
-import mirecad.omakeepick.data.BiometricStore
-import mirecad.omakeepick.ui.EntrySheet
-import mirecad.omakeepick.ui.KeepickTheme
-import mirecad.omakeepick.ui.SettingsScreen
-import mirecad.omakeepick.ui.UnlockScreen
-import mirecad.omakeepick.ui.VaultScreen
+import sudiplun.keepick.data.BiometricStore
+import sudiplun.keepick.ui.EntrySheet
+import sudiplun.keepick.ui.KeepickTheme
+import sudiplun.keepick.ui.SettingsScreen
+import sudiplun.keepick.ui.UnlockScreen
+import sudiplun.keepick.ui.VaultScreen
 import javax.crypto.Cipher
 
 /** A `FragmentActivity`, because `androidx.biometric` asks for one. */

@@ -1,4 +1,4 @@
-package mirecad.omakeepick.ui
+package sudiplun.keepick.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,9 +32,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import mirecad.omakeepick.EntryView
-import mirecad.omakeepick.R
-import mirecad.omakeepick.data.SecretField
+import sudiplun.keepick.EntryView
+import sudiplun.keepick.R
+import sudiplun.keepick.data.SecretField
 
 private const val MASK = "••••••••"
 
