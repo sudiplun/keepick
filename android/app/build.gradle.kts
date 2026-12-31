@@ -20,6 +20,16 @@ val ndkHome: String =
         ?: System.getenv("ANDROID_NDK_ROOT")
         ?: File(System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT") ?: "", "ndk/28.2.13676358").path
 
+/**
+ * The app version. The release workflow and `./dev` set `VERSION_NAME` from the `android-v*`
+ * tag. The code follows from it (1.2.3 is 10203), so a newer tag always installs as an update.
+ */
+val versionNameValue = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1.0"
+val versionCodeValue = System.getenv("VERSION_CODE")?.toIntOrNull()
+    ?: versionNameValue.substringBefore('-').split('.')
+        .let { parts -> List(3) { parts.getOrNull(it)?.toInt() ?: 0 } }
+        .fold(0) { code, part -> code * 100 + part }
+
 val rustJniLibs: File = layout.buildDirectory.dir("rustJniLibs").get().asFile
 val generatedBindings: File = layout.buildDirectory.dir("generated/uniffi").get().asFile
 
@@ -109,8 +119,8 @@ android {
         applicationId = "com.sudiplun.keepick"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = versionCodeValue
+        versionName = versionNameValue
 
         // Android 12 phones are arm64. The emulator build is x86_64.
         ndk {
