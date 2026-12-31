@@ -2,7 +2,10 @@ name: Android Release
 
 # Builds the signed APK and AAB and attaches them to a GitHub release.
 #
-# Push a tag like android-v0.1.0. The version name comes from android/app/build.gradle.kts.
+# Push a tag like android-v0.1.0. The tag gives the app its version name and code,
+# and the files their names: Keepick-android-release-v0.1.0.apk and .aab.
+#
+# A manual run builds an existing tag again, from the code at that tag.
 # The Rust/plugin release stays in release.yml and uses v* tags, so the two do not overlap.
 #
 # Secrets needed (Settings, Secrets and variables, Actions):
@@ -20,8 +23,8 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing Android tag to create or update a release for
-        required: false
+        description: Existing tag to build and release, for example android-v0.1.0
+        required: true
         type: string
 
 permissions:
@@ -30,8 +33,20 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
+      - name: Read the version from the tag
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^android-v([0-9]+\.[0-9]{1,2}\.[0-9]{1,2}(-[A-Za-z0-9.]+)?)$ ]]; then
+            echo "::error::$RELEASE_TAG is not a tag like android-v0.1.0"
+            exit 1
+          fi
+          echo "VERSION_NAME=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-java@v6
         with:
@@ -82,16 +97,29 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
 
-      - name: Check that the APK is signed
+      - name: Name the files after the version
         run: |
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/*.apk
+          mkdir dist
+          name="dist/Keepick-android-release-v$VERSION_NAME"
+          cp android/app/build/outputs/apk/release/app-release.apk "$name.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "$name.aab"
+
+      - name: Check that the APK is signed and has the version of the tag
+        run: |
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --print-certs dist/*.apk
+          "$TOOLS/aapt2" dump badging dist/*.apk > badging.txt
+          head -1 badging.txt
+          grep -qF "versionName='$VERSION_NAME'" badging.txt
 
       - name: Attach the builds to the release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Keepick for Android v${{ env.VERSION_NAME }}
+          prerelease: ${{ contains(env.VERSION_NAME, '-') }}
           files: |
-            android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/bundle/release/*.aab
+            dist/*.apk
+            dist/*.aab
+          fail_on_unmatched_files: true
           generate_release_notes: true

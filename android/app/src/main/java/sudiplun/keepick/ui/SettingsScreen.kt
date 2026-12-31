@@ -150,10 +150,10 @@ fun SettingsScreen(
                         )
                         Text(
                             stringResource(
-                                if (state.biometricEnabled && !state.hasBiometricCredential) {
-                                    R.string.settings_biometric_unlock_once
-                                } else {
-                                    R.string.settings_biometric_hint
+                                when {
+                                    !state.biometricEnabled -> R.string.settings_biometric_hint
+                                    state.hasBiometricCredential -> R.string.settings_biometric_on
+                                    else -> R.string.settings_biometric_unlock_once
                                 },
                             ),
                             style = MaterialTheme.typography.bodySmall,

@@ -72,6 +72,8 @@ class SettingsStore(private val context: Context) {
                 prefs.remove(Keys.BIOMETRIC)
                 prefs.remove(Keys.BIOMETRIC_ENABLED)
             } else {
+                // The sealed password belongs to the file it opened.
+                if (prefs[Keys.DATABASE] != uri) prefs.remove(Keys.BIOMETRIC)
                 prefs[Keys.DATABASE] = uri
             }
         }

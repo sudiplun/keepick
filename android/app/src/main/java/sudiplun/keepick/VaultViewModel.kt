@@ -104,16 +104,32 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var idleJob: Job? = null
     private var backgroundJob: Job? = null
+    /** When the app left the screen, in `elapsedRealtime`, or null while it is on the screen. */
+    private var leftAt: Long? = null
+    /** A lock came while the vault was being opened: drop the vault when it arrives. */
+    private var discardUnlock = false
+    /** The fingerprint prompt opens by itself once each time the app comes to the screen. */
+    private var fingerprintPromptDue = true
 
     /** Locks when the app leaves the screen, at once or after the seconds in the settings. */
     private val appLifecycle = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             backgroundJob?.cancel()
             backgroundJob = null
+            val left = leftAt ?: return
+            leftAt = null
+            if (!_state.value.unlocked && !_state.value.busy) return
+            // The timers stand still while the phone sleeps or the app is frozen, so look at
+            // the clock too.
+            val now = SystemClock.elapsedRealtime()
+            val seconds = settings.backgroundLockSeconds
+            val awayTooLong = seconds >= 0 && now - left >= seconds * 1_000L
+            if (awayTooLong || idleTooLong(now)) lock()
         }
 
         override fun onStop(owner: LifecycleOwner) {
-            if (!_state.value.unlocked) return
+            leftAt = SystemClock.elapsedRealtime()
+            if (!_state.value.unlocked && !_state.value.busy) return
             val seconds = settings.backgroundLockSeconds
             if (seconds < 0) return
             if (seconds == 0) {
@@ -220,8 +236,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val passwordBytes = current.password.toByteArray(Charsets.UTF_8)
-        // With the setting on, this unlock also seals the password under the fingerprint.
-        val remember = current.biometricEnabled && current.password.isNotEmpty()
+        // With the setting on and nothing sealed yet, this unlock also seals the password.
+        val remember = current.biometricEnabled && !current.hasBiometricCredential &&
+            current.password.isNotEmpty()
+        discardUnlock = false
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
             val result = runCatching {
@@ -233,6 +251,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
             result.fold(
                 onSuccess = { opened ->
+                    if (discardUnlock) {
+                        passwordBytes.fill(0)
+                        dropOpened(opened)
+                        return@fold
+                    }
                     rememberSessionPassword(passwordBytes)
                     if (remember && biometricAvailable) requestEnroll()
                     passwordBytes.fill(0)
@@ -254,6 +277,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             password.fill(0)
             return
         }
+        discardUnlock = false
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
             val result = runCatching {
@@ -265,6 +289,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
             result.fold(
                 onSuccess = { opened ->
+                    if (discardUnlock) {
+                        password.fill(0)
+                        dropOpened(opened)
+                        return@fold
+                    }
                     rememberSessionPassword(password)
                     password.fill(0)
                     onVaultOpened(opened, resetPassword = false)
@@ -272,11 +301,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 onFailure = { error ->
                     password.fill(0)
                     // The stored password no longer opens the file: drop it.
-                    if (error is VaultException.BadCredentials) clearBiometricCredential()
+                    if (error is VaultException.BadCredentials) dropBiometricCredential()
                     _state.value = _state.value.copy(busy = false, error = messageFor(error))
                 },
             )
         }
+    }
+
+    /** The app was locked during the key derivation, so this vault must not open. */
+    private fun dropOpened(opened: VaultPort) {
+        runCatching { opened.lock() }
+        _state.value = _state.value.copy(busy = false)
     }
 
     /** The one place that marks the vault as open. */
@@ -340,11 +375,41 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearBiometricCredential() = finishEnroll(null)
+    /**
+     * Drops a sealed password that no longer works. The switch stays on, so the next unlock
+     * with the password sets the fingerprint up again.
+     */
+    fun dropBiometricCredential() {
+        _state.value = _state.value.copy(hasBiometricCredential = false)
+        viewModelScope.launch { settingsStore.setBiometricCredential(null) }
+    }
 
-    /** Tells the user the fingerprint path could not start, so they can type the password. */
-    fun biometricProblem() {
-        _messages.tryEmit(getApplication<Application>().getString(R.string.biometric_failed))
+    /** Says why the fingerprint did not work, so the user can type the password. */
+    fun biometricProblem(message: String) {
+        _messages.tryEmit(message)
+    }
+
+    /** The app left the screen: the next time it is back, the fingerprint prompt may open. */
+    fun expectFingerprintPrompt() {
+        fingerprintPromptDue = true
+    }
+
+    /** Back from the file picker, which is not a return to the app. */
+    fun skipFingerprintPrompt() {
+        fingerprintPromptDue = false
+    }
+
+    /**
+     * True once per return to the app, when it is locked and the fingerprint can open it. A
+     * lock while the app is in use does not count, or the Lock button would ask at once.
+     */
+    fun takeFingerprintPrompt(): Boolean {
+        val now = _state.value
+        if (now.unlocked) fingerprintPromptDue = false
+        if (!fingerprintPromptDue || now.busy) return false
+        if (!now.biometricAvailable || !now.hasBiometricCredential) return false
+        fingerprintPromptDue = false
+        return true
     }
 
     /** The sealed password, read once when the fingerprint button is used. */
@@ -480,9 +545,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         clipboard.clear()
         hideJobs.values.forEach { it.cancel() }
         hideJobs.clear()
+        // A running key derivation cannot be stopped. It stays busy until it ends, and its
+        // vault is then dropped.
+        if (_state.value.busy) discardUnlock = true
         _state.value = _state.value.copy(
             unlocked = false,
-            busy = false,
+            settingsOpen = false,
             password = "",
             query = "",
             entries = emptyList(),
@@ -502,6 +570,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         hideJobs.clear()
         _state.value = _state.value.copy(
             unlocked = false,
+            settingsOpen = false,
             password = "",
             query = "",
             entries = emptyList(),
@@ -609,16 +678,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         idleJob = viewModelScope.launch {
             while (true) {
                 delay(5_000)
-                val minutes = settings.idleLockMinutes
-                if (minutes <= 0) continue
                 if (!_state.value.unlocked) continue
-                val idleFor = SystemClock.elapsedRealtime() - lastActivity
-                if (idleFor >= minutes * 60_000L) {
+                if (idleTooLong(SystemClock.elapsedRealtime())) {
                     lock()
                     return@launch
                 }
             }
         }
+    }
+
+    private fun idleTooLong(now: Long): Boolean {
+        val minutes = settings.idleLockMinutes
+        return minutes > 0 && _state.value.unlocked && now - lastActivity >= minutes * 60_000L
     }
 
     private fun messageFor(error: Throwable): String {

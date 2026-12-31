@@ -19,6 +19,7 @@
     <string name="biometric_enroll_title">Enable fingerprint unlock</string>
     <string name="biometric_unlock_title">Unlock Keepick</string>
     <string name="biometric_failed">Fingerprint unlock did not start. Use the password.</string>
+    <string name="biometric_reset">Fingerprint unlock needs a new setup. Unlock with the password.</string>
     <string name="locked_footnote">Lock timers can be changed in Settings.</string>
 
     <string name="search_hint">Search entries</string>
@@ -59,7 +60,8 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="settings_biometric">Unlock with fingerprint</string>
-    <string name="settings_biometric_hint">Off. Turn it on, then unlock with the password once.</string>
+    <string name="settings_biometric_hint">Off. Turn it on and confirm with your fingerprint.</string>
+    <string name="settings_biometric_on">On. The master password always works too.</string>
     <string name="settings_biometric_unlock_once">Unlock with the password once to finish setting it up.</string>
     <string name="settings_never_zero">0 = never</string>
     <string name="settings_right_away_zero">0 = right away</string>

@@ -11,3 +11,6 @@
 /android/key.properties
 /android/*.jks
 /android/*.keystore
+/build/
+/mutagen.yml
+/mutagen.yml.lock
