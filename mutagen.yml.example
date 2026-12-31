@@ -1,0 +1,22 @@
+sync:
+  keepick-source:
+    alpha: .
+    beta: your-ssh-alias:~/keepick-dev
+    mode: one-way-safe
+    ignore:
+      paths:
+        - .git
+        - .gradle
+        - .kotlin
+        - build
+        - '**/build'
+        - '**/.gradle'
+        - '**/.kotlin'
+        - core/target
+        - daemon/target
+        - mutagen.yml
+        - mutagen.yml.lock
+        - android/local.properties
+        - android/key.properties
+        - android/*.jks
+        - android/*.keystore

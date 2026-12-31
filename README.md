@@ -1,5 +1,23 @@
 # OmaKeePick
 
+> **Fork:** this repository is a fork of the original
+> [mirecad/omakeepick](https://github.com/mirecad/omakeepick) by Miroslav Adamec
+> ([sudiplun/keepick](https://github.com/sudiplun/keepick)). It keeps the Omarchy plugin and
+> its Rust daemon (`omakeepickd`) and adds **Keepick for Android** (`android/`) on a shared
+> Rust core (`core/`). The upstream repository is the home of the Omarchy plugin.
+
+## Projects in this repository
+
+| Path | Project | What it is |
+|---|---|---|
+| `manifest.json`, `*.qml`, `bin/` | OmaKeePick | Omarchy shell plugin: picker, bar padlock, installer |
+| `daemon/` | OmaKeePick daemon | `omakeepickd`, the Rust helper that opens the KDBX file |
+| `core/` | Shared Rust core | KDBX parser, search, ranking, TOTP, UniFFI bindings |
+| `android/` | Keepick | Native Android 12+ app (Jetpack Compose) |
+| `docs/PROTOCOL.md` | OmaKeePick daemon | JSON protocol between the plugin and `omakeepickd` |
+
+## OmaKeePick for Omarchy
+
 A Listary-style KeePass picker for [Omarchy](https://omarchy.org). Press a key anywhere, type a
 few letters of an entry, and press Enter to copy its password, or Ctrl+Enter to have OmaKeePick
 type the username, Tab and password into the window you were in. A padlock in the bar shows
@@ -22,7 +40,92 @@ https://github.com/user-attachments/assets/ad275e2c-312c-4ed2-b3a7-d86c1eb85e74
 - **Read-only.** OmaKeePick never writes to your database. Keep using KeePassXC (or anything
   else) to edit it, and the picker reloads the file when it changes.
 
-## Requirements
+## Keepick for Android
+
+[Keepick](android/README.md) is a native Android 12+ app added in this fork. It opens one
+KeePass `.kdbx` file **read-only**, with the master password and an optional key file, then
+searches the database and copies credentials. It is a Jetpack Compose UI over the same Rust
+core as the desktop daemon (`core/`), bound with [UniFFI](https://mozilla.github.io/uniffi-rs/).
+
+- **Read-only and offline.** The app has no `INTERNET` permission, no storage permission and no
+  analytics. The system file picker grants one read-only file descriptor.
+- **Search and browse.** Fuzzy search over title, username, URL, group path, tags and notes,
+  with the same ranking as the desktop picker. An empty query shows used entries first, then
+  every other entry.
+- **Entry sheet.** Show or copy username, password, URL, notes, TOTP and custom fields.
+  Secrets stay masked until revealed and hide again after 10 seconds. Copying uses the
+  sensitive clipboard hint and clears the clipboard after 15 seconds by default.
+- **Fingerprint unlock (optional).** The master password can be sealed with an Android
+  Keystore AES key that needs a biometric check for every use. The key is dropped when a new
+  finger is enrolled. The phone stores ciphertext only; the vault stays in memory.
+- **Locking.** Lock on demand, on screen off, when the app leaves the screen (off, at once or
+  after n seconds), and after an idle timeout (default 5 minutes). A release build sets
+  `FLAG_SECURE`, so screenshots and the recents preview are blocked.
+- **Memory limits for phones.** Database file 64 MiB, decrypted entries 16 MiB, Argon2 memory
+  256 MiB, AES-KDF rounds 2^28. These limits are lower than the daemon's.
+
+Known limits are documented in [ANDROID.md](android/ANDROID.md#security-rules): Kotlin strings cannot be
+wiped, the clipboard is shared with other apps, and a rooted device or debugger can read
+process memory while unlocked.
+
+### Android requirements
+
+- JDK 17 or newer (the build was tested with JDK 21).
+- Android SDK with platform 37.1, build tools 37.0.0 and NDK `28.2.13676358`.
+- Rust with the Android targets `aarch64-linux-android` and `x86_64-linux-android`, and
+  `cargo-ndk`:
+
+  ```sh
+  rustup target add aarch64-linux-android x86_64-linux-android
+  cargo install cargo-ndk
+  ```
+
+### Build the Android app
+
+```sh
+cd android
+./gradlew assembleDebug
+```
+
+The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. The application id is
+`com.sudiplun.keepick`. The build runs three Rust tasks before the Kotlin compile:
+`cargoHostBuild`, `generateUniffiBindings` and `cargoNdkBuild`. It builds
+`libomakeepick_core.so` for `arm64-v8a` and `x86_64`.
+
+Release signing, CI/CD, the shared fixtures and the current open items are described in
+[android/README.md](android/README.md). The design, status and open items are in
+[android/ANDROID.md](android/ANDROID.md).
+
+### Android settings
+
+Settings are stored on the device with DataStore and hold no secrets:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Idle lock | 5 minutes | lock after this many minutes without use (0 = never) |
+| Background lock | right away | lock when the app leaves the screen: off, right away, or after n seconds |
+| Clipboard clear | 15 seconds | clear a copied value after this long (0 = never) |
+| Fingerprint unlock | off | seal the master password for biometric unlock |
+| Theme | System | System, Light or Dark |
+
+### Rust core (`core/`)
+
+`core/` is a standalone Cargo crate shared by `daemon/` (by path dependency) and the Android
+app (by UniFFI). It parses KDBX 3.1 and 4.x, checks file and KDF limits, builds the search
+index, ranks results and computes TOTP codes. The `keepass` crate is built without
+`save_kdbx4`, so the core has no write path. It has no `tokio`, `zbus`, `notify` or `libc`.
+
+```sh
+cd core
+cargo test
+cargo fmt --check
+cargo clippy --all-targets
+```
+
+The desktop daemon and the Android app share one implementation of the risky part: parsing
+and crypto. A bug fixed in one place is fixed in both.
+
+## Requirements (OmaKeePick for Omarchy)
 
 - Omarchy 4.
 - `wtype` for auto-type and `wl-clipboard` 2.3 or newer for copying. Both ship with Omarchy.
@@ -33,13 +136,21 @@ https://github.com/user-attachments/assets/ad275e2c-312c-4ed2-b3a7-d86c1eb85e74
 
 ## Install
 
+The Omarchy plugin lives upstream. Install it from the original repository:
+
 ```bash
 omarchy plugin add https://github.com/mirecad/omakeepick.git --enable
 ```
 
+To install the plugin from this fork instead, use its URL:
+
+```bash
+omarchy plugin add https://github.com/sudiplun/keepick.git --enable
+```
+
 On first start the plugin installs its helper, `omakeepickd`. It downloads the prebuilt binary
-from this repository's releases and checks it against the SHA-256 pinned in
-`bin/omakeepickd.sha256`. If it can't, it builds the helper from source. To run the installer
+from the releases of the repository you installed it from (upstream publishes them) and
+checks it against the SHA-256 pinned in `bin/omakeepickd.sha256`. If it can't, it builds the helper from source. To run the installer
 yourself:
 
 ```bash
@@ -60,7 +171,7 @@ Optionally, to make the picker pop up without a fade, like the stock pickers, ad
 hl.layer_rule({ match = { namespace = "^omakeepick$" }, no_anim = true, animation = "none" })
 ```
 
-## Remove
+## Remove (OmaKeePick for Omarchy)
 
 ```bash
 omarchy plugin remove mirecad.omakeepick
@@ -73,7 +184,7 @@ last database path, the usage counts and the helper's log (which names the datab
 delete `~/.local/state/omakeepick`. The installer's working directory, and the build cache of a
 helper built from source, is `~/.cache/omakeepick`.
 
-## Use
+## Use (OmaKeePick for Omarchy)
 
 The first time, the picker shows an unlock card:
 
@@ -126,7 +237,7 @@ Search also understands fzf syntax: `'exact`, `^prefix`, `suffix$`, `!exclude`.
   the daemon holds the system back for a few seconds at most until this is done, and once a
   suspend has started nothing can be unlocked until the machine is awake again.
 
-### Settings
+#### Settings
 
 The settings live on the plugin's entry in `~/.config/omarchy/shell.json`:
 
@@ -144,7 +255,7 @@ The settings live on the plugin's entry in `~/.config/omarchy/shell.json`:
 | `recentCount` | 8 | recent entries shown before you type (the ones used since the unlock first) |
 | `notifyOnCopy` | true | show a notification with the countdown when something is copied |
 
-### Auto-type syntax
+#### Auto-type syntax
 
 The syntax is the KeePass/KeePassXC subset that matters for logins:
 
@@ -167,7 +278,7 @@ typed. Each piece is on the clipboard only for its paste.
 TOTP works with KeePassXC's `otp` field (`otpauth://` URIs, including Steam), KeePass 2's
 `TimeOtp-*` fields and the legacy `TOTP Seed`/`TOTP Settings` fields.
 
-## Security
+## Security (OmaKeePick for Omarchy)
 
 - **All key handling is in `omakeepickd`.** It is a small Rust daemon, and it is the only
   process that opens the database. The shell plugin (QML inside your desktop shell) only ever
@@ -258,7 +369,7 @@ TOTP works with KeePassXC's `otp` field (`otpauth://` URIs, including Steam), Ke
   release binary per architecture it installs (`bin/omakeepickd.sha256`), so a release file
   swapped later is refused. From 0.1.1 on, release binaries also carry a GitHub build attestation, and
   `gh attestation verify ~/.config/omarchy/plugins/mirecad.omakeepick/bin/omakeepickd -R mirecad/omakeepick`
-  confirms that yours was built by this repository's release workflow. To skip the download
+  confirms that yours was built by the upstream repository's release workflow. To skip the download
   entirely, build the helper yourself with `bin/install --source`.
 - **How the PIN works.** With a PIN, the daemon keeps the database credentials in memory,
   encrypted with `ChaCha20-Poly1305` under a key derived from the PIN with `Argon2id`
@@ -275,7 +386,7 @@ TOTP works with KeePassXC's `otp` field (`otpauth://` URIs, including Steam), Ke
 
 Found a vulnerability? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 
-## Limitations
+## Limitations (OmaKeePick for Omarchy)
 
 - KDBX 3.1 and 4.x with a password and/or a key file are supported (XML v1/v2, 32/64-byte and
   arbitrary key files). YubiKey challenge-response is not supported yet. Files in the format
@@ -294,6 +405,8 @@ Found a vulnerability? Please report it privately, as described in [SECURITY.md]
 
 ## Development
 
+### Omarchy plugin and daemon
+
 ```bash
 bin/dev-install     # build the daemon and sync this tree into ~/.config/omarchy/plugins
 tests/run           # manifest, JS model tests, qmllint against the shell, cargo tests
@@ -310,7 +423,26 @@ One test is run by hand, because it hangs a file system on purpose:
 stops answering (it needs `fusermount3`, not root) and shows what a suspend lock does to an
 unlock whose key file or database is stuck on it.
 
-**Releasing:**
+### Android app
+
+```sh
+cd android
+./gradlew assembleDebug
+```
+
+The Rust core tasks run from Gradle. Its checks are `cargo test`, `cargo fmt --check` and
+`cargo clippy --all-targets` in `core/`.
+
+To run checks and builds on a remote machine over SSH with Mutagen, see
+[docs/BUILD_MUTAGEN.md](docs/BUILD_MUTAGEN.md). The commands are `./dev android`,
+`./dev core`, `./dev daemon` and `./dev all`; artifacts come back under
+`build/remote-artifacts/`.
+
+GitHub Actions workflows:
+`.github/workflows/android-ci.yml` builds the debug APK, and
+`.github/workflows/android-release.yml` builds the signed APK and AAB on an `android-v*` tag.
+
+### Releasing the Omarchy plugin
 
 1. Bump `version` in both `manifest.json` and `daemon/Cargo.toml`, then run `cargo check` in
    `daemon/` so `Cargo.lock` follows. The workflows build with `--locked`.

@@ -4,6 +4,12 @@
 process that ever opens the KDBX file or holds decrypted secrets. The QML plugin talks to it
 with newline-delimited JSON (one JSON object per line, UTF-8).
 
+This document describes the desktop Omarchy plugin and daemon. The original project is
+[mirecad/omakeepick](https://github.com/mirecad/omakeepick); this fork
+([sudiplun/keepick](https://github.com/sudiplun/keepick)) adds the Android app in
+[`android/`](../android/README.md). The Android app does not use this socket protocol: it calls
+the shared Rust core in [`core/`](../core) through UniFFI.
+
 ## Transport
 
 * The daemon (`omakeepickd serve`) listens on `$XDG_RUNTIME_DIR/omakeepick/sock`
