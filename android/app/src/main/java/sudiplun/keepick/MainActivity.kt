@@ -72,26 +72,14 @@ class MainActivity : FragmentActivity() {
         // After a typed unlock, seal the password under the fingerprint when asked to.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.enrollRequests.collect { password ->
-                    val cipher = biometrics.encryptCipher()
-                    if (cipher == null) {
-                        Log.w(TAG, "enroll: no cipher, the Keystore key is unusable")
-                        password.fill(0)
-                        viewModel.finishEnroll(null)
-                        viewModel.biometricProblem()
-                        return@collect
-                    }
-                    Log.i(TAG, "enroll: asking for a fingerprint")
-                    biometricPrompt(
-                        title = getString(R.string.biometric_enroll_title),
-                        cipher = cipher,
-                        onProblem = viewModel::biometricProblem,
-                    ) { authed ->
-                        val sealed = authed?.let { biometrics.seal(it, password) }
-                        password.fill(0)
-                        Log.i(TAG, "enroll: sealed=${sealed != null}")
-                        viewModel.finishEnroll(sealed)
-                    }
+                viewModel.enrollRequests.collect(::startEnroll)
+            }
+        }
+        // Back on the screen and locked: ask for the fingerprint without a tap.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.state.collect {
+                    if (viewModel.takeFingerprintPrompt()) startBiometricUnlock()
                 }
             }
         }
@@ -104,25 +92,49 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         unregisterReceiver(screenOff)
+        // A rotation is not a return to the app.
+        if (!isChangingConfigurations) viewModel.expectFingerprintPrompt()
         super.onStop()
+    }
+
+    /** Asks for a fingerprint and stores the password sealed under it. Wipes [password]. */
+    private fun startEnroll(password: ByteArray) {
+        val cipher = biometrics.encryptCipher()
+        if (cipher == null) {
+            Log.w(TAG, "enroll: no cipher, the Keystore key is unusable")
+            password.fill(0)
+            viewModel.finishEnroll(null)
+            viewModel.biometricProblem(getString(R.string.biometric_failed))
+            return
+        }
+        Log.i(TAG, "enroll: asking for a fingerprint")
+        biometricPrompt(
+            title = getString(R.string.biometric_enroll_title),
+            cipher = cipher,
+            onStopped = { declined ->
+                password.fill(0)
+                // Only a "no" turns the switch off. After a lockout or a screen lock the next
+                // unlock with the password asks again.
+                if (declined) viewModel.finishEnroll(null)
+            },
+        ) { authed ->
+            val sealed = biometrics.seal(authed, password)
+            password.fill(0)
+            Log.i(TAG, "enroll: sealed=${sealed != null}")
+            viewModel.finishEnroll(sealed)
+            if (sealed == null) viewModel.biometricProblem(getString(R.string.biometric_failed))
+        }
     }
 
     /** Reads the sealed password, asks for a fingerprint, and unlocks with what it opens. */
     private fun startBiometricUnlock() {
         lifecycleScope.launch {
-            val stored = viewModel.sealedCredential()
-            if (stored == null) {
-                Log.i(TAG, "unlock: no sealed password stored")
-                viewModel.clearBiometricCredential()
-                viewModel.biometricProblem()
-                return@launch
-            }
-            val open = biometrics.open(stored)
+            val open = viewModel.sealedCredential()?.let(biometrics::open)
             if (open == null) {
                 // The Keystore key is gone, for example after a new finger was enrolled.
                 Log.w(TAG, "unlock: the Keystore key or the blob is unusable")
-                viewModel.clearBiometricCredential()
-                viewModel.biometricProblem()
+                viewModel.dropBiometricCredential()
+                viewModel.biometricProblem(getString(R.string.biometric_reset))
                 return@launch
             }
             val (cipher, sealedBytes) = open
@@ -130,36 +142,46 @@ class MainActivity : FragmentActivity() {
             biometricPrompt(
                 title = getString(R.string.biometric_unlock_title),
                 cipher = cipher,
-                onProblem = viewModel::biometricProblem,
             ) { authed ->
-                val password = authed?.let { biometrics.unseal(it, sealedBytes) }
+                val password = biometrics.unseal(authed, sealedBytes)
                 Log.i(TAG, "unlock: opened=${password != null}")
                 if (password == null) {
-                    viewModel.biometricProblem()
-                    return@biometricPrompt
+                    viewModel.biometricProblem(getString(R.string.biometric_failed))
+                } else {
+                    viewModel.unlockWithBiometric(password)
                 }
-                viewModel.unlockWithBiometric(password)
             }
         }
     }
 
+    /**
+     * Shows the system prompt. [onStopped] runs when it ends without a fingerprint, with true
+     * when the user closed it. Any other reason is shown to the user here.
+     */
     private fun biometricPrompt(
         title: String,
         cipher: Cipher,
-        onProblem: () -> Unit,
-        onResult: (Cipher?) -> Unit,
+        onStopped: (declined: Boolean) -> Unit = {},
+        onSuccess: (Cipher) -> Unit,
     ) {
         val prompt = BiometricPrompt(
             this,
             mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    onResult(result.cryptoObject?.cipher)
+                    // The prompt was given this cipher, so the result always carries it.
+                    onSuccess(result.cryptoObject?.cipher ?: cipher)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     Log.i(TAG, "biometric error $errorCode: $errString")
-                    onResult(null)
+                    val declined = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                    onStopped(declined)
+                    // ERROR_CANCELED: the system closed it, for example with the screen.
+                    if (!declined && errorCode != BiometricPrompt.ERROR_CANCELED) {
+                        viewModel.biometricProblem(errString.toString())
+                    }
                 }
 
                 override fun onAuthenticationFailed() {
@@ -176,8 +198,8 @@ class MainActivity : FragmentActivity() {
         runCatching { prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher)) }
             .onFailure {
                 Log.w(TAG, "biometric prompt failed to start", it)
-                onResult(null)
-                onProblem()
+                onStopped(false)
+                viewModel.biometricProblem(getString(R.string.biometric_failed))
             }
     }
 }
@@ -189,12 +211,14 @@ private fun KeepickApp(viewModel: VaultViewModel, onBiometricUnlock: () -> Unit)
     val context = LocalContext.current
 
     val databasePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        viewModel.skipFingerprintPrompt()
         if (uri != null) {
             context.takeReadPermission(uri)
             viewModel.setDatabase(uri)
         }
     }
     val keyfilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        viewModel.skipFingerprintPrompt()
         if (uri != null) {
             context.takeReadPermission(uri)
             viewModel.setKeyfile(uri)

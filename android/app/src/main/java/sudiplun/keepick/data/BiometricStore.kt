@@ -18,10 +18,12 @@ import javax.crypto.spec.GCMParameterSpec
  * check the app is back to the plain password field.
  */
 class BiometricStore {
-    /** A cipher for the biometric prompt; the key is made on first use. */
+    /**
+     * A cipher for the biometric prompt. Every setup makes a new key in place of the old one:
+     * a key that Android invalidated keeps its alias, and would fail here forever.
+     */
     fun encryptCipher(): Cipher? = runCatching {
-        val key = existingKey() ?: newKey()
-        Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
+        Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, newKey()) }
     }.getOrNull()
 
     /**
